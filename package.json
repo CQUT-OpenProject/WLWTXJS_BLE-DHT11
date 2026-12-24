@@ -1,0 +1,39 @@
+{
+  "name": "wlwtxjs-ble-dht11",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "postinstall": "uv sync --directory backend --locked",
+    "dev": "concurrently -k -n backend,web \"vp run dev:backend\" \"node scripts/wait-backend.mjs && vp run dev:web\"",
+    "dev:web": "vp dev web --strictPort",
+    "dev:backend": "uv run --directory backend --locked python -m app.main",
+    "build": "vp build web",
+    "start": "vp run dev:backend",
+    "debug": "vp run dev:backend --debug --host 127.0.0.1",
+    "typecheck": "tsc -p web",
+    "test": "vp run typecheck && vp run test:backend && vp run test:firmware",
+    "test:backend": "uv run --directory backend --locked pytest",
+    "test:firmware": "cmake -S tests/firmware -B build/host && cmake --build build/host && ctest --test-dir build/host --output-on-failure",
+    "build:firmware": "python3 scripts/build-firmware.py build",
+    "plan:firmware": "python3 scripts/build-firmware.py plan",
+    "probe:firmware": "python3 scripts/build-firmware.py probe",
+    "flash:firmware": "python3 scripts/build-firmware.py flash"
+  },
+  "dependencies": {
+    "@ant-design/icons": "^6.3.4",
+    "antd": "^6.7.4",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "recharts": "^3.11.3"
+  },
+  "devDependencies": {
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.3.1",
+    "concurrently": "^9.2.1",
+    "typescript": "^5.8.3",
+    "vite": "catalog:",
+    "vite-plus": "catalog:"
+  },
+  "packageManager": "pnpm@12.30.1"
+}

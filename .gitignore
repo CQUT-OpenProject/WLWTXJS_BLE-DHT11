@@ -1,0 +1,30 @@
+# OS and IDE
+.DS_Store
+.idea/
+
+# Environment, local board configuration and keys
+.env
+.env.*
+!.env.example
+.dev.vars*
+!.dev.vars.example
+*.local
+*.local.*
+*.pem
+*.key
+*.jks
+*.keystore
+
+# Vite+ and firmware builds
+node_modules/
+dist/
+build/
+*.tsbuildinfo
+
+# Python environments, caches and local SQLite data
+.venv/
+__pycache__/
+.pytest_cache/
+.ruff_cache/
+*.pyc
+/backend/data/

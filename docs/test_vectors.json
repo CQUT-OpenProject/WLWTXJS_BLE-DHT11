@@ -1,0 +1,138 @@
+{
+  "crc16_check_123456789": "29B1",
+  "vectors": [
+    {
+      "name": "report_normal",
+      "hex": "AA 55 05 02 05 01 01 07 47 01 01 9C 4E",
+      "type": 2,
+      "seq": 5,
+      "node_id": 1,
+      "payload": {
+        "temp10": 263,
+        "humidity_pct": 71,
+        "door": 1,
+        "led": 1
+      }
+    },
+    {
+      "name": "report_negative_temp",
+      "hex": "AA 55 05 02 06 01 FF 83 2D 00 00 DC 41",
+      "type": 2,
+      "seq": 6,
+      "node_id": 1,
+      "payload": {
+        "temp10": -125,
+        "humidity_pct": 45,
+        "door": 0,
+        "led": 0
+      }
+    },
+    {
+      "name": "report_sensor_fail",
+      "hex": "AA 55 05 02 07 01 7F FF FF FF 00 43 BC",
+      "type": 2,
+      "seq": 7,
+      "node_id": 1,
+      "payload": {
+        "temp10": 32767,
+        "humidity_pct": 255,
+        "door": 255,
+        "led": 0
+      }
+    },
+    {
+      "name": "control_led_on",
+      "hex": "AA 55 01 01 08 01 01 47 58",
+      "type": 1,
+      "seq": 8,
+      "node_id": 1,
+      "payload": {
+        "cmd": 1
+      }
+    },
+    {
+      "name": "control_led_off",
+      "hex": "AA 55 01 01 09 01 02 40 0B",
+      "type": 1,
+      "seq": 9,
+      "node_id": 1,
+      "payload": {
+        "cmd": 2
+      }
+    },
+    {
+      "name": "control_unsupported",
+      "hex": "AA 55 01 01 0A 01 99 2B 89",
+      "type": 1,
+      "seq": 10,
+      "node_id": 1,
+      "payload": {
+        "cmd": 153
+      }
+    },
+    {
+      "name": "ack_on_ok",
+      "hex": "AA 55 03 03 08 01 01 00 01 B4 24",
+      "type": 3,
+      "seq": 8,
+      "node_id": 1,
+      "payload": {
+        "cmd": 1,
+        "result": 0,
+        "led": 1
+      }
+    },
+    {
+      "name": "ack_off_ok",
+      "hex": "AA 55 03 03 09 01 02 00 00 57 04",
+      "type": 3,
+      "seq": 9,
+      "node_id": 1,
+      "payload": {
+        "cmd": 2,
+        "result": 0,
+        "led": 0
+      }
+    },
+    {
+      "name": "ack_unsupported",
+      "hex": "AA 55 03 03 0A 01 99 01 00 02 2F",
+      "type": 3,
+      "seq": 10,
+      "node_id": 1,
+      "payload": {
+        "cmd": 153,
+        "result": 1,
+        "led": 0
+      }
+    },
+    {
+      "name": "query_status",
+      "hex": "AA 55 00 04 0B 01 94 DB",
+      "type": 4,
+      "seq": 11,
+      "node_id": 1,
+      "payload": {}
+    },
+    {
+      "name": "embedded_sof_in_payload",
+      "hex": "AA 55 05 02 AA 55 00 AA 55 01 00 E1 1E",
+      "type": 2,
+      "seq": 170,
+      "node_id": 85,
+      "payload": {
+        "temp10": 170,
+        "humidity_pct": 85,
+        "door": 1,
+        "led": 0
+      }
+    }
+  ],
+  "byte_swap_demo": {
+    "valid_hex": "AA 55 05 02 05 01 01 07 47 01 01 9C 4E",
+    "swapped_hex": "AA 55 05 02 05 01 01 47 07 01 01 9C 4E",
+    "sum8_hex": "5E",
+    "valid_crc16_hex": "9C4E",
+    "swapped_crc16_hex": "EF7F"
+  }
+}
