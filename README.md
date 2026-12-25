@@ -5,6 +5,7 @@
 BearPi-Pico H3863 每 3 s 采集温度、相对湿度与门磁状态，通过低功耗蓝牙（BLE）上报给电脑上的 Python 网关，并写入本地 SQLite 数据库。电脑或手机浏览器打开看板即可查看温湿度曲线、门磁状态，远程开关板载 LED 并核对执行结果。
 
 > [!NOTE]
+>
 > - 蓝牙连接由电脑上的网关建立；手机与电脑处于同一局域网即可访问看板，无需与开发板配对。
 > - 因任务要求与 [CZXT_Coldchain-Tracker](https://github.com/CQUT-OpenProject/CZXT_Coldchain-Tracker) 重合，部分模块复用了其代码。
 
@@ -26,23 +27,23 @@ flowchart LR
 
 ## 目录结构
 
-| 目录 | 说明 |
-| --- | --- |
-| [`firmware/`](firmware/) | H3863 固件、传感器驱动、BLE GATT 服务与 Docker 交叉编译环境 |
-| [`backend/`](backend/) | Python 蓝牙网关、协议解析、SQLite 存储、FastAPI 接口与测试 |
-| [`web/`](web/) | React + Ant Design 监控看板与 Recharts 趋势图 |
-| [`docs/`](docs/) | 通信协议、测试向量及与理论课方案的对照 |
-| [`report/`](report/) | 课程设计报告 PDF 与 LaTeX 报告模板（[`report/template/`](report/template/)） |
-| [`scripts/`](scripts/) | 网关就绪检查、固件构建与烧录脚本 |
-| [`tests/firmware/`](tests/firmware/) | 固件协议与传感器解码的主机端测试 |
+| 目录                                 | 说明                                                                         |
+| ------------------------------------ | ---------------------------------------------------------------------------- |
+| [`firmware/`](firmware/)             | H3863 固件、传感器驱动、BLE GATT 服务与 Docker 交叉编译环境                  |
+| [`backend/`](backend/)               | Python 蓝牙网关、协议解析、SQLite 存储、FastAPI 接口与测试                   |
+| [`web/`](web/)                       | React + Ant Design 监控看板与 Recharts 趋势图                                |
+| [`docs/`](docs/)                     | 通信协议、测试向量及与理论课方案的对照                                       |
+| [`report/`](report/)                 | 课程设计报告 PDF 与 LaTeX 报告模板（[`report/课程设计报告/template/`](report/课程设计报告/template/)） |
+| [`scripts/`](scripts/)               | 网关就绪检查、固件构建与烧录脚本                                             |
+| [`tests/firmware/`](tests/firmware/) | 固件协议与传感器解码的主机端测试                                             |
 
 ## 硬件接线
 
-| 外设 | BearPi-Pico 引脚 | 默认配置 |
-| --- | --- | --- |
-| DHT11 DATA | `GPIO_12` | 数据线接 3.3 V 上拉，与开发板共地 |
-| 槽型光耦 OUT | `GPIO_11` | 低电平表示开门，软件去抖 30 ms |
-| 板载蓝色 LED | `GPIO_02` | 高电平点亮，无需外接 |
+| 外设         | BearPi-Pico 引脚 | 默认配置                          |
+| ------------ | ---------------- | --------------------------------- |
+| DHT11 DATA   | `GPIO_12`        | 数据线接 3.3 V 上拉，与开发板共地 |
+| 槽型光耦 OUT | `GPIO_11`        | 低电平表示开门，软件去抖 30 ms    |
+| 板载蓝色 LED | `GPIO_02`        | 高电平点亮，无需外接              |
 
 如需调整引脚或有效电平，将 [`board.example.h`](firmware/config/board.example.h) 复制为 `firmware/config/board.local.h`，取消对应宏注释并修改，重新编译烧录。
 
@@ -91,6 +92,7 @@ vp run dev
 网关自动扫描并连接开发板（默认广播名 `H3863-01`）。本机 8000 端口 API 就绪后前端启动，访问 <http://127.0.0.1:5173>。单独调试可分别运行 `vp run dev:backend` 和 `vp run dev:web`。
 
 上线检查：
+
 - 温湿度读数每 3 s 更新一次；
 - 遮挡并松开光耦，确认门磁状态随之切换；
 - 依次点击「打开灯光」「关闭灯光」，核对板载 LED、页面状态与操作记录。
@@ -112,16 +114,16 @@ vp run start
 
 ## 课题要求与实现对应
 
-| 任务书要求 | 本项目实现 |
-| --- | --- |
-| 感知至少两类不同数据 | DHT11 采集温湿度，槽型光耦模拟门磁检测开关门状态 |
-| 控制一个执行器 | 网关下发开关灯命令，控制板载蓝色 LED 并返回执行结果 |
-| 基于理论课协议实现短距离无线通信 | BLE GATT 收发自定义二进制帧，支持上报、控制、应答与查询 |
-| 使用数据库存储，禁用物联网云数据库 | 采样数据、控制记录与通信错误保存在本地 SQLite |
-| 在手机或 PC 上展示数据 | React 看板展示实时读数、温湿度趋势、设备状态与操作记录 |
+| 任务书要求                         | 本项目实现                                              |
+| ---------------------------------- | ------------------------------------------------------- |
+| 感知至少两类不同数据               | DHT11 采集温湿度，槽型光耦模拟门磁检测开关门状态        |
+| 控制一个执行器                     | 网关下发开关灯命令，控制板载蓝色 LED 并返回执行结果     |
+| 基于理论课协议实现短距离无线通信   | BLE GATT 收发自定义二进制帧，支持上报、控制、应答与查询 |
+| 使用数据库存储，禁用物联网云数据库 | 采样数据、控制记录与通信错误保存在本地 SQLite           |
+| 在手机或 PC 上展示数据             | React 看板展示实时读数、温湿度趋势、设备状态与操作记录  |
 
 ## 详细文档
 
 - [通信协议与测试向量对照](docs/protocol.md)
 - [课程设计报告 PDF](report/温湿度监测与远程控制通信协议设计报告.pdf)
-- [LaTeX 报告模板](report/template/)（在模板目录运行 `tectonic template.tex` 编译）
+- [LaTeX 报告模板](report/课程设计报告/template/)（在模板目录运行 `tectonic template.tex` 编译）
