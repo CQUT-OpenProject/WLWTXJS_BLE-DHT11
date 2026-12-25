@@ -115,6 +115,7 @@ bool proto_parser_feed(ProtoParser *p, uint8_t byte, ProtoFrame *out)
     }
     p->buf[p->len++] = byte;
 
+    /* 同步头可能跨两次接收，只有一个字节时留给下一次解析。 */
     while (p->len >= 2u) {
         if (p->buf[0] != PROTO_SOF_0) {
             parser_drop(p, 1u);
@@ -127,6 +128,7 @@ bool proto_parser_feed(ProtoParser *p, uint8_t byte, ProtoFrame *out)
         if (p->len < 4u) {
             return false;
         }
+        /* 先检查 LEN 和 TYPE，再按合法长度等齐剩余字节。 */
         uint8_t payload_len = p->buf[2];
         uint8_t type = p->buf[3];
         if (payload_len > PROTO_MAX_PAYLOAD) {
@@ -143,11 +145,13 @@ bool proto_parser_feed(ProtoParser *p, uint8_t byte, ProtoFrame *out)
         if (p->len < total) {
             return false;
         }
+        /* CRC 覆盖 LEN 到载荷末尾，帧尾的校验值按大端序读取。 */
         uint16_t expected = proto_crc16(p->buf + 2u, 4u + (size_t)payload_len);
         uint16_t actual = (uint16_t)(((uint16_t)p->buf[PROTO_HEADER_SIZE + payload_len] << 8) |
                                      (uint16_t)p->buf[PROTO_HEADER_SIZE + payload_len + 1u]);
         if (expected != actual) {
             p->err_crc++;
+            /* 候选帧可能覆盖下一帧的开头，只移一字节再找同步头。 */
             parser_drop(p, 1u);
             continue;
         }
@@ -167,6 +171,7 @@ bool proto_parser_feed(ProtoParser *p, uint8_t byte, ProtoFrame *out)
 
 bool proto_dht11_decode(const uint8_t raw[5], int16_t *temp10, uint8_t *humidity_pct)
 {
+    /* 这里校验 DHT11 传来的 5 字节，BLE 上报随后会另算 CRC。 */
     if (raw == NULL || temp10 == NULL || humidity_pct == NULL) {
         return false;
     }

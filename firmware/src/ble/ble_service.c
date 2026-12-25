@@ -134,6 +134,7 @@ static void on_write_request(uint8_t server_id, uint16_t conn_id,
     }
 
     if (req->need_rsp) {
+        /* 这是 GATT 写响应。GPIO 的执行结果由监控任务另发应用层 ACK。 */
         gatts_send_rsp_t rsp = {
             .request_id = req->request_id,
             .status = rsp_status,
@@ -277,6 +278,7 @@ bool ble_service_is_connected(void)
 
 bool ble_service_is_ready_to_notify(void)
 {
+    /* 连接后还需要网关写入 CCCD 开启订阅，才能发送 Notify。 */
     return g_connected && g_notify_enabled && g_tx_val_handle != INVALID_HANDLE;
 }
 

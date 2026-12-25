@@ -43,6 +43,7 @@ static void on_ble_rx(const uint8_t *data, uint16_t len)
     if (!g_rx_queue_ready || data == NULL || len == 0u) {
         return;
     }
+    /* BLE 回调只复制到有界队列，收满时不阻塞回调。组帧与 GPIO 操作交给监控任务。 */
     uint16_t offset = 0u;
     while (offset < len) {
         RxChunk chunk = { 0 };
@@ -87,6 +88,35 @@ static void send_ack(uint8_t seq, uint8_t cmd, uint8_t result, uint8_t led_state
     }
 }
 
+static void handle_control(const ProtoFrame *frame, uint64_t now_ms, ProtoDedup *dedup)
+{
+    uint8_t cmd = frame->data[0];
+    uint8_t result;
+    uint8_t led_state;
+
+    /* ACK 丢失时，网关会重发原命令。命中缓存就回放首次结果，避免再次写 GPIO。 */
+    if (proto_dedup_lookup(dedup, now_ms, frame->seq, cmd, &result, &led_state)) {
+        osal_printk("WLWTXJS: dedup hit seq=%u cmd=0x%02x res=%u led=%u\r\n",
+                    (unsigned)frame->seq, (unsigned)cmd, (unsigned)result, (unsigned)led_state);
+        send_ack(frame->seq, cmd, result, led_state);
+        return;
+    }
+
+    if (cmd == PROTO_CMD_LED_ON) {
+        result = board_led_set(true) ? PROTO_RES_OK : PROTO_RES_FAILED;
+    } else if (cmd == PROTO_CMD_LED_OFF) {
+        result = board_led_set(false) ? PROTO_RES_OK : PROTO_RES_FAILED;
+    } else {
+        result = PROTO_RES_UNSUPPORTED;
+    }
+    led_state = board_led_get() ? PROTO_LED_ON : PROTO_LED_OFF;
+    /* 先缓存结果再发应答。即使这次 Notify 失败，下次仍能补回应答。 */
+    proto_dedup_store(dedup, now_ms, frame->seq, cmd, result, led_state);
+    send_ack(frame->seq, cmd, result, led_state);
+    osal_printk("WLWTXJS: ctrl seq=%u cmd=0x%02x res=%u led=%u\r\n",
+                (unsigned)frame->seq, (unsigned)cmd, (unsigned)result, (unsigned)led_state);
+}
+
 static void handle_frame(const ProtoFrame *frame, uint64_t now_ms,
                          ProtoDedup *dedup, const ProtoReport *latest_report)
 {
@@ -94,6 +124,7 @@ static void handle_frame(const ProtoFrame *frame, uint64_t now_ms,
         return;
     }
     if (frame->type == PROTO_TYPE_QUERY) {
+        /* 查询复用最近的传感器读数，灯态按此刻的 GPIO 写入结果更新。 */
         ProtoReport snap = *latest_report;
         snap.led = board_led_get() ? PROTO_LED_ON : PROTO_LED_OFF;
         send_report(frame->seq, &snap);
@@ -103,30 +134,40 @@ static void handle_frame(const ProtoFrame *frame, uint64_t now_ms,
         return;
     }
     if (frame->type == PROTO_TYPE_CONTROL && frame->len == PROTO_LEN_CONTROL) {
-        uint8_t cmd = frame->data[0];
-        uint8_t result = PROTO_RES_UNSUPPORTED;
-        uint8_t led_state = board_led_get() ? PROTO_LED_ON : PROTO_LED_OFF;
-
-        if (proto_dedup_lookup(dedup, now_ms, frame->seq, cmd, &result, &led_state)) {
-            osal_printk("WLWTXJS: dedup hit seq=%u cmd=0x%02x res=%u led=%u\r\n",
-                        (unsigned)frame->seq, (unsigned)cmd, (unsigned)result, (unsigned)led_state);
-            send_ack(frame->seq, cmd, result, led_state);
-            return;
-        }
-
-        if (cmd == PROTO_CMD_LED_ON) {
-            result = board_led_set(true) ? PROTO_RES_OK : PROTO_RES_FAILED;
-        } else if (cmd == PROTO_CMD_LED_OFF) {
-            result = board_led_set(false) ? PROTO_RES_OK : PROTO_RES_FAILED;
-        } else {
-            result = PROTO_RES_UNSUPPORTED;
-        }
-        led_state = board_led_get() ? PROTO_LED_ON : PROTO_LED_OFF;
-        proto_dedup_store(dedup, now_ms, frame->seq, cmd, result, led_state);
-        send_ack(frame->seq, cmd, result, led_state);
-        osal_printk("WLWTXJS: ctrl seq=%u cmd=0x%02x res=%u led=%u\r\n",
-                    (unsigned)frame->seq, (unsigned)cmd, (unsigned)result, (unsigned)led_state);
+        handle_control(frame, now_ms, dedup);
     }
+}
+
+static void process_rx_queue(ProtoParser *parser, uint64_t now_ms,
+                             ProtoDedup *dedup, const ProtoReport *latest_report)
+{
+    RxChunk chunk;
+    unsigned int chunk_size = sizeof(chunk);
+    while (osal_msg_queue_read_copy(g_rx_queue, &chunk, &chunk_size, 0) == 0) {
+        /* 解析器跨队列项保留缓冲区，所以一帧分成几段到达也能收全。 */
+        for (uint16_t i = 0; i < chunk.len; ++i) {
+            ProtoFrame frame;
+            if (proto_parser_feed(parser, chunk.data[i], &frame)) {
+                handle_frame(&frame, now_ms, dedup, latest_report);
+            }
+        }
+        chunk_size = sizeof(chunk);
+    }
+}
+
+static void sample_dht11(ProtoReport *report)
+{
+    uint8_t raw[5];
+    int16_t temp10;
+    uint8_t humidity;
+    if (board_read_dht11(raw) && proto_dht11_decode(raw, &temp10, &humidity)) {
+        report->temp10 = temp10;
+        report->humidity = humidity;
+        return;
+    }
+    /* 读取或校验失败时上报失败标记，避免把上次读数当成新数据。 */
+    report->temp10 = PROTO_TEMP_INVALID;
+    report->humidity = PROTO_HUM_INVALID;
 }
 
 static int monitor_task(void *arg)
@@ -167,35 +208,17 @@ static int monitor_task(void *arg)
 
     for (;;) {
         uint64_t now_ms = uapi_systick_get_ms();
-        uint8_t door = proto_opto_update(&opto, now_ms, board_read_opto());
-        report.door = door;
+        /* 门磁每轮更新去抖状态，DHT11 到上报时间才采样。 */
+        report.door = proto_opto_update(&opto, now_ms, board_read_opto());
         report.led = board_led_get() ? PROTO_LED_ON : PROTO_LED_OFF;
 
-        RxChunk chunk;
-        unsigned int chunk_size = sizeof(chunk);
-        while (osal_msg_queue_read_copy(g_rx_queue, &chunk, &chunk_size, 0) == 0) {
-            for (uint16_t i = 0; i < chunk.len; ++i) {
-                ProtoFrame frame;
-                if (proto_parser_feed(&parser, chunk.data[i], &frame)) {
-                    handle_frame(&frame, now_ms, &dedup, &report);
-                }
-            }
-            chunk_size = sizeof(chunk);
-        }
+        process_rx_queue(&parser, now_ms, &dedup, &report);
 
         if (now_ms >= next_report_ms) {
             next_report_ms = now_ms + REPORT_PERIOD_MS;
-            uint8_t raw[5];
-            int16_t temp10 = PROTO_TEMP_INVALID;
-            uint8_t humidity = PROTO_HUM_INVALID;
-            if (board_read_dht11(raw) && proto_dht11_decode(raw, &temp10, &humidity)) {
-                report.temp10 = temp10;
-                report.humidity = humidity;
-            } else {
-                report.temp10 = PROTO_TEMP_INVALID;
-                report.humidity = PROTO_HUM_INVALID;
-            }
+            sample_dht11(&report);
             report.door = opto.state;
+            /* 刚处理的控灯命令可能改变了灯态，上报前再取一次。 */
             report.led = board_led_get() ? PROTO_LED_ON : PROTO_LED_OFF;
             send_report(report_seq, &report);
             osal_printk("WLWTXJS: report seq=%u temp10=%d hum=%u door=%u led=%u ble=%d err=%u/%u/%u\r\n",
