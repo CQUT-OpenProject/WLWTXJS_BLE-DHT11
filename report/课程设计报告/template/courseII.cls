@@ -1,0 +1,59 @@
+\NeedsTeXFormat{LaTeX2e}
+\ProvidesClass{courseII}[CQUT comprehensive course design II]
+\LoadClass{cqutreport}
+\RequirePackage[top=2.54cm,bottom=2.54cm,hmargin=3.17cm,headheight=16pt]{geometry}
+\RequirePackage{graphicx,tabularx,fancyhdr,caption,listings}
+\RequirePackage[hidelinks]{hyperref}
+\pagestyle{fancy}
+\fancyhf{}
+\fancyhead[C]{\zihao{-5}重庆理工大学综合课程设计报告}
+\fancyfoot[C]{\zihao{5}\thepage}
+\ctexset{contentsname={目\quad 录},
+ section={number=\arabic{section},aftername={、},format=\raggedright\heiti\bfseries\zihao{4}},
+ subsection={number=\arabic{section}.\arabic{subsection},format=\raggedright\heiti\bfseries\zihao{-4}}}
+\DeclareCaptionFont{smallfive}{\zihao{-5}}
+\captionsetup[figure]{font=smallfive,position=bottom}
+\lstset{basicstyle=\ttfamily\small,breaklines=true,columns=fullflexible}
+\newcommand{\field}[2]{\underline{\makebox[#1][c]{\strut #2}}}
+\newcommand{\rowfield}[2]{\par\noindent\makebox[.2\linewidth][s]{#1\hfill}\field{.8\linewidth}{#2}}
+\newcommand{\makecover}{%
+  \pagenumbering{roman}\thispagestyle{empty}
+  \begingroup
+  \centering
+  \includegraphics[width=11cm]{assets/cqut-logo-horizontal.png}\par
+  \vspace{1.6cm}
+  {\heiti\bfseries\zihao{1}综合课程设计II报告\par}
+  \vspace{1.3cm}
+  {\zihao{3}\bfseries 题目：\field{.8\linewidth}{\ReportTitle}\par}
+  \vspace{.8cm}
+  \raggedright\zihao{4}\setlength{\baselineskip}{34bp}
+  \rowfield{二级学院}{\College}
+  \rowfield{专\hspace{2em}业}{\Major}
+  \rowfield{班\hspace{2em}级}{\StudentClass}
+  \noindent\makebox[.2\linewidth][l]{学生姓名}\field{.32\linewidth}{\StudentName}%
+  \makebox[.12\linewidth]{学号}\field{.36\linewidth}{\StudentID}
+  \rowfield{指导教师}{\Teacher}
+  \rowfield{评\hspace{2em}语}{}
+  \rowfield{}{}
+  \vfill
+  \zihao{-5}\setlength{\tabcolsep}{2pt}
+  \begin{tabularx}{\linewidth}{|*{5}{>{\centering\arraybackslash}X|}c|}
+  \hline
+  目标1：系统方案设计（10分）&
+  目标2：系统开发及集成（45分）&
+  目标3：系统测试方案（10分）&
+  目标4：系统开发工具应用（5分）&
+  目标5：文档质量及现场答辩及回应质疑（30分）&教师\\\hline
+  \rule{0pt}{1.4cm}&&&&&\\\hline
+  \end{tabularx}\par
+  \endgroup
+  \clearpage\pagenumbering{Roman}
+  \zihao{5}\setlength{\baselineskip}{20bp}\setlength{\parindent}{2em}}
+\newcommand{\fronttitle}[2]{%
+  \clearpage\phantomsection\addcontentsline{toc}{section}{#1}
+  \begin{center}\heiti\bfseries\zihao{3}#2\end{center}\medskip}
+\newcommand{\reportcontents}{%
+  \fronttitle{目录}{\contentsname}\@starttoc{toc}}
+\newcommand{\reportbody}{%
+  \newgeometry{top=2.5cm,bottom=2.5cm,left=3cm,right=2.5cm,headheight=16pt}
+  \pagenumbering{arabic}}

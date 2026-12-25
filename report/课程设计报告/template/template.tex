@@ -1,0 +1,50 @@
+% 在本目录运行 tectonic template.tex
+\documentclass{courseII}
+\newcommand{\ReportTitle}{}
+\newcommand{\College}{计算机科学与工程学院}
+\newcommand{\Major}{物联网工程}
+\newcommand{\StudentClass}{}
+\newcommand{\StudentName}{}
+\newcommand{\StudentID}{}
+\newcommand{\Teacher}{}
+
+\begin{document}
+\makecover
+\reportcontents
+\fronttitle{摘要}{摘\quad 要}
+（正文为宋体五号，20磅行距。图片须有下标且小一号字体。目录随编译自动更新，双面打印。）
+% 插图示例
+% \begin{figure}[htbp]
+%   \centering
+%   \includegraphics[width=.8\linewidth]{assets/example.png}
+%   \caption{系统整体设计}
+% \end{figure}
+
+\bigskip
+\noindent\textbf{关键词：}（3--5个）
+
+\reportbody
+% 根据具体设计调整以下示例目录。
+\section{课程设计的目的及要求}
+\subsection{课程设计目的}
+\subsection{课程设计要求}
+\section{题目分析}
+\subsection{功能分析}
+\subsection{性能需求分析}
+\section{系统设计}
+\subsection{系统整体设计}
+\subsection{通信系统设计}
+\subsection{硬件设计}
+\subsection{软件设计}
+
+\clearpage
+\section{系统调试和故障处理}
+\subsection{所遇到的问题、故障及解决办法}
+\subsection{心得体会}
+
+\clearpage
+\section*{附件：程序代码}
+\addcontentsline{toc}{section}{附件：程序代码}
+% 可用 \lstinputlisting[language=C]{main.c} 引入源文件。
+……………………
+\end{document}
