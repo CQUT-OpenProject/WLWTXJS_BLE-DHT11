@@ -70,7 +70,7 @@ def crc16_ccitt_false(data: bytes) -> int:
 
 
 def sum8(data: bytes) -> int:
-    """Legacy modulo-256 checksum kept solely for protocol comparison tests/demo."""
+    """理论课旧方案的加和校验，保留用于测试和演示对照。"""
     return sum(data) & 0xFF
 
 
@@ -88,6 +88,7 @@ def encode_frame(msg_type: int, seq: int, node_id: int, payload: bytes = b"") ->
         raise ValueError(f"Invalid type/len pair: type=0x{msg_type:02X}, len={len(payload)}")
     if not (0 <= seq <= 0xFF) or not (0 <= node_id <= 0xFF):
         raise ValueError("seq and node_id must be uint8")
+    # CRC 覆盖 LEN 到载荷末尾，同步头和 CRC 自身在覆盖范围外。
     body = bytes((len(payload), msg_type, seq, node_id)) + payload
     crc = crc16_ccitt_false(body)
     return SOF + body + crc.to_bytes(2, "big")
@@ -228,6 +229,7 @@ class EvaluatedReport:
 
 
 def evaluate_report(payload: dict[str, Any]) -> EvaluatedReport:
+    """在帧校验通过后，区分传感器失败标记与超出正常范围的数据。"""
     temp10 = payload["temp10"]
     humidity = payload["humidity_pct"]
     door = payload["door"]
@@ -288,7 +290,7 @@ def evaluate_report(payload: dict[str, Any]) -> EvaluatedReport:
 
 @dataclass
 class StreamParser:
-    """Streaming byte parser matching firmware/src/proto/proto.c byte-for-byte."""
+    """与固件采用相同的帧格式，保留跨次接收的未完整数据。"""
 
     _buf: bytearray = field(default_factory=bytearray)
     err_len: int = 0
@@ -300,6 +302,7 @@ class StreamParser:
         frames: list[DecodedFrame] = []
         errors: list[ParseError] = []
 
+        # 同步头可能跨包，剩下单个字节时等待后续字节。
         while len(self._buf) >= 2:
             if self._buf[0] != SOF[0]:
                 del self._buf[0]
@@ -310,6 +313,7 @@ class StreamParser:
             if len(self._buf) < 4:
                 break
 
+            # 先确认类型与长度是否合法，再等待完整帧。
             payload_len = self._buf[2]
             msg_type = self._buf[3]
             if payload_len > MAX_PAYLOAD:
@@ -333,6 +337,7 @@ class StreamParser:
             if expected != actual:
                 self.err_crc += 1
                 errors.append(ParseError("bad_crc", format_hex(raw)))
+                # 与长度或类型非法时一样，仅移走当前起始字节，避免吞掉后续帧。
                 del self._buf[0]
                 continue
 

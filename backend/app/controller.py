@@ -45,7 +45,7 @@ class DeviceOfflineError(RuntimeError):
 
 
 class MonitorEngine:
-    """Protocol parser, per-node control retry state machine, and SQLite persistence hub."""
+    """接收并存储上报，管理每个节点的控制命令、重试和应答。"""
 
     def __init__(
         self,
@@ -79,6 +79,7 @@ class MonitorEngine:
     def set_online(self, node_id: int, online: bool, peer_id: str | None = None) -> None:
         self.db.set_device_online(node_id, online, peer_id=peer_id)
         if not online and node_id in self._pending:
+            # 断线时唤醒等待 ACK 的请求，结束这次控制。
             pending = self._pending[node_id]
             if not pending.future.done():
                 pending.future.cancel()
@@ -124,6 +125,7 @@ class MonitorEngine:
         return item
 
     def _allocate_seq(self, node_id: int) -> int:
+        # 序号只有一字节。回绕时跳过近期用过的值，避免撞上固件的去重缓存。
         now = self._clock()
         history = self._recent_seqs.setdefault(node_id, {})
         expired = [s for s, exp in history.items() if now >= exp]
@@ -138,25 +140,28 @@ class MonitorEngine:
             candidate = (candidate + 1) & 0xFF
         raise DeviceBusyError("序号窗口已耗尽，请稍后重试")
 
+    async def _record_rx_error(self, node_id: int, ts: int, reason: str, raw_hex: str) -> None:
+        error_id = self.db.insert_frame_error(node_id, ts, reason, raw_hex)
+        await self.emit(
+            {
+                "event": "error",
+                "data": {
+                    "id": error_id,
+                    "node_id": node_id,
+                    "received_at": ts,
+                    "reason": reason,
+                    "raw_hex": raw_hex,
+                },
+            }
+        )
+
     async def inject_raw_bytes(self, source_node_id: int, data: bytes) -> dict[str, Any]:
-        """Feed raw bytes (from BLE or debug injection) through the stream parser."""
+        """BLE 通知和调试注入都走这条入口。解析器按来源保留跨包状态。"""
         parser = self._parsers.setdefault(source_node_id, StreamParser())
         frames, errors = parser.feed(data)
         ts = now_ms()
         for err in errors:
-            err_id = self.db.insert_frame_error(source_node_id, ts, err.reason, err.raw_hex)
-            await self.emit(
-                {
-                    "event": "error",
-                    "data": {
-                        "id": err_id,
-                        "node_id": source_node_id,
-                        "received_at": ts,
-                        "reason": err.reason,
-                        "raw_hex": err.raw_hex,
-                    },
-                }
-            )
+            await self._record_rx_error(source_node_id, ts, err.reason, err.raw_hex)
         for frame in frames:
             await self._handle_rx_frame(frame, ts)
         return {
@@ -170,114 +175,73 @@ class MonitorEngine:
         }
 
     async def _handle_rx_frame(self, frame: DecodedFrame, ts: int) -> None:
-        if not any(d["node_id"] == frame.node_id for d in self.db.list_devices()):
-            err_id = self.db.insert_frame_error(frame.node_id, ts, "unknown_node", frame.raw_hex)
-            await self.emit(
-                {
-                    "event": "error",
-                    "data": {
-                        "id": err_id,
-                        "node_id": frame.node_id,
-                        "received_at": ts,
-                        "reason": "unknown_node",
-                        "raw_hex": frame.raw_hex,
-                    },
-                }
-            )
+        if not any(device["node_id"] == frame.node_id for device in self.db.list_devices()):
+            await self._record_rx_error(frame.node_id, ts, "unknown_node", frame.raw_hex)
             return
 
         inspected = self._record_frame(frame, "rx", ts)
         await self.emit({"event": "frame", "data": inspected})
 
         if frame.msg_type == TYPE_REPORT:
-            payload = frame.decode_payload()
-            evaluated = evaluate_report(payload)
-            if evaluated.quality == "out_of_range":
-                err_id = self.db.insert_frame_error(frame.node_id, ts, "out_of_range", frame.raw_hex)
-                await self.emit(
-                    {
-                        "event": "error",
-                        "data": {
-                            "id": err_id,
-                            "node_id": frame.node_id,
-                            "received_at": ts,
-                            "reason": "out_of_range",
-                            "raw_hex": frame.raw_hex,
-                        },
-                    }
-                )
-            reading_id = self.db.insert_reading(
-                node_id=frame.node_id,
-                received_at=ts,
-                seq=frame.seq,
-                temp_c=evaluated.temp_c,
-                humidity_pct=evaluated.humidity_pct,
-                door_state=evaluated.door_state,
-                led_state=evaluated.led_state,
-                quality=evaluated.quality,
-                raw_hex=frame.raw_hex,
-            )
-            await self.emit(
-                {
-                    "event": "reading",
-                    "data": {
-                        "id": reading_id,
-                        "node_id": frame.node_id,
-                        "received_at": ts,
-                        "seq": frame.seq,
-                        "temp_c": evaluated.temp_c,
-                        "humidity_pct": evaluated.humidity_pct,
-                        "door_state": evaluated.door_state,
-                        "led_state": evaluated.led_state,
-                        "quality": evaluated.quality,
-                        "raw_hex": frame.raw_hex,
-                    },
-                }
-            )
+            await self._store_report(frame, ts)
+        elif frame.msg_type == TYPE_ACK:
+            await self._match_ack(frame, ts)
+
+    async def _store_report(self, frame: DecodedFrame, ts: int) -> None:
+        # CRC 通过后还要检查数据范围。异常上报仍入库，供看板统计质量。
+        payload = frame.decode_payload()
+        evaluated = evaluate_report(payload)
+        if evaluated.quality == "out_of_range":
+            await self._record_rx_error(frame.node_id, ts, "out_of_range", frame.raw_hex)
+        reading_id = self.db.insert_reading(
+            node_id=frame.node_id,
+            received_at=ts,
+            seq=frame.seq,
+            temp_c=evaluated.temp_c,
+            humidity_pct=evaluated.humidity_pct,
+            door_state=evaluated.door_state,
+            led_state=evaluated.led_state,
+            quality=evaluated.quality,
+            raw_hex=frame.raw_hex,
+        )
+        await self.emit(
+            {
+                "event": "reading",
+                "data": {
+                    "id": reading_id,
+                    "node_id": frame.node_id,
+                    "received_at": ts,
+                    "seq": frame.seq,
+                    "temp_c": evaluated.temp_c,
+                    "humidity_pct": evaluated.humidity_pct,
+                    "door_state": evaluated.door_state,
+                    "led_state": evaluated.led_state,
+                    "quality": evaluated.quality,
+                    "raw_hex": frame.raw_hex,
+                },
+            }
+        )
+
+    async def _match_ack(self, frame: DecodedFrame, ts: int) -> None:
+        # 调试时可模拟丢失 ACK，让网关沿原序号重试。
+        remaining_drops = self.drop_next_acks.get(frame.node_id, 0)
+        if remaining_drops > 0:
+            self.drop_next_acks[frame.node_id] = remaining_drops - 1
+            await self._record_rx_error(frame.node_id, ts, "simulated_ack_drop", frame.raw_hex)
             return
 
-        if frame.msg_type == TYPE_ACK:
-            remaining_drops = self.drop_next_acks.get(frame.node_id, 0)
-            if remaining_drops > 0:
-                self.drop_next_acks[frame.node_id] = remaining_drops - 1
-                err_id = self.db.insert_frame_error(frame.node_id, ts, "simulated_ack_drop", frame.raw_hex)
-                await self.emit(
-                    {
-                        "event": "error",
-                        "data": {
-                            "id": err_id,
-                            "node_id": frame.node_id,
-                            "received_at": ts,
-                            "reason": "simulated_ack_drop",
-                            "raw_hex": frame.raw_hex,
-                        },
-                    }
-                )
-                return
-
-            payload = frame.decode_payload()
-            pending = self._pending.get(frame.node_id)
-            if (
-                pending is not None
-                and not pending.future.done()
-                and frame.seq == pending.seq
-                and payload["cmd"] == pending.cmd
-            ):
-                pending.future.set_result(frame)
-            else:
-                err_id = self.db.insert_frame_error(frame.node_id, ts, "unexpected_ack", frame.raw_hex)
-                await self.emit(
-                    {
-                        "event": "error",
-                        "data": {
-                            "id": err_id,
-                            "node_id": frame.node_id,
-                            "received_at": ts,
-                            "reason": "unexpected_ack",
-                            "raw_hex": frame.raw_hex,
-                        },
-                    }
-                )
+        # 按节点找待确认命令，再对照序号和原命令，避免旧应答结束当前请求。
+        payload = frame.decode_payload()
+        pending = self._pending.get(frame.node_id)
+        if (
+            pending is not None
+            and not pending.future.done()
+            and frame.seq == pending.seq
+            and payload["cmd"] == pending.cmd
+        ):
+            pending.future.set_result(frame)
+        else:
+            await self._record_rx_error(frame.node_id, ts, "unexpected_ack", frame.raw_hex)
 
     async def send_control(self, node_id: int, cmd: int) -> dict[str, Any]:
         sender = self._senders.get(node_id)
@@ -286,21 +250,23 @@ class MonitorEngine:
         if node_id in self._pending:
             raise DeviceBusyError(f"节点 #{node_id} 已有待确认命令，请稍候")
 
+        # 只编码一次。超时重试用相同的帧和序号，终端才能识别重复请求。
         seq = self._allocate_seq(node_id)
         raw = encode_control(seq, node_id, cmd)
         tx_hex = format_hex(raw)
         created_at = now_ms()
         log_id = self.db.create_control_log(node_id, seq, cmd, created_at, tx_hex)
 
+        # 先登记待确认请求，再发帧，以便匹配很快到达的 ACK。
         loop = asyncio.get_running_loop()
         pending = PendingCommand(node_id=node_id, seq=seq, cmd=cmd, log_id=log_id, future=loop.create_future())
         self._pending[node_id] = pending
         decoded_tx = DecodedFrame(TYPE_CONTROL, seq, node_id, raw[6:-2], raw, int.from_bytes(raw[-2:], "big"))
 
         attempts = 0
+        max_attempts = self.max_retries + 1
         try:
-            for attempt in range(1, self.max_retries + 2):
-                attempts = attempt
+            for attempts in range(1, max_attempts + 1):
                 self.db.update_control_attempt(log_id, attempts)
                 inspected = self._record_frame(decoded_tx, "tx", now_ms())
                 await self.emit({"event": "frame", "data": inspected})
@@ -313,7 +279,7 @@ class MonitorEngine:
                             "seq": seq,
                             "cmd": cmd,
                             "attempt": attempts,
-                            "max_attempts": self.max_retries + 1,
+                            "max_attempts": max_attempts,
                             "status": "pending" if attempts == 1 else f"retry_{attempts - 1}",
                             "tx_hex": tx_hex,
                         },
@@ -323,6 +289,7 @@ class MonitorEngine:
                 if not sent:
                     raise DeviceOfflineError(f"节点 #{node_id} 蓝牙链路已断开")
                 try:
+                    # 单次等待超时只结束本轮等待，后续重试继续复用同一个应答对象。
                     ack = await asyncio.wait_for(asyncio.shield(pending.future), timeout=self.ack_timeout_s)
                     payload = ack.decode_payload()
                     status = {
@@ -345,14 +312,8 @@ class MonitorEngine:
                 except asyncio.TimeoutError:
                     continue
                 except asyncio.CancelledError:
-                    row = self.db.finish_control_log(
-                        log_id=log_id,
-                        status="timeout",
-                        attempts=attempts,
-                        finished_at=now_ms(),
-                    )
-                    await self.emit({"event": "control_state", "data": row})
-                    return row
+                    # 断线会取消等待。直接结束重试，并记为执行结果待确认。
+                    break
 
             row = self.db.finish_control_log(
                 log_id=log_id,
@@ -372,6 +333,7 @@ class MonitorEngine:
             await self.emit({"event": "control_state", "data": row})
             raise
         finally:
+            # 成功、超时和链路异常都要归还待确认名额。
             self._pending.pop(node_id, None)
 
     async def send_query(self, node_id: int) -> dict[str, Any]:

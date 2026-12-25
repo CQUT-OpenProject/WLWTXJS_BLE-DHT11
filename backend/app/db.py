@@ -142,6 +142,7 @@ class Database:
         raw_hex: str,
     ) -> int:
         with self._lock:
+            # 同一次提交保存历史采样并更新设备摘要，避免只写入其中一张表。
             cur = self._conn.execute(
                 """
                 INSERT INTO sensor_readings(
@@ -205,6 +206,7 @@ class Database:
                 """,
                 (status, attempts, result_code, led_after, finished_at, rx_hex, log_id),
             )
+            # 收到 ACK 后可立即更新灯态，无需等下一轮周期上报。
             if node_id is not None and led_after is not None:
                 self._conn.execute(
                     "UPDATE devices SET last_led = ?, last_seen_at = ?, updated_at = ? WHERE node_id = ?",

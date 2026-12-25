@@ -74,6 +74,33 @@ async def test_control_timeout_after_all_retries(tmp_path: Path) -> None:
 
 
 @pytest.mark.asyncio
+async def test_disconnect_finishes_control_and_releases_pending_slot(tmp_path: Path) -> None:
+    db = Database(tmp_path / "test.db")
+    engine = MonitorEngine(db)
+    sent = asyncio.Event()
+
+    async def send_without_ack(_node_id: int, _data: bytes) -> bool:
+        sent.set()
+        return True
+
+    engine.register_transport(1, "H3863-01", "ble", send_without_ack)
+    engine.set_online(1, True)
+    control = asyncio.create_task(engine.send_control(1, CMD_LED_ON))
+    await asyncio.wait_for(sent.wait(), timeout=1)
+    engine.set_online(1, False)
+
+    row = await asyncio.wait_for(asyncio.shield(control), timeout=1)
+    assert row["status"] == "timeout"
+    assert row["attempts"] == 1
+
+    stats = attach_loopback(engine, 1)
+    row = await engine.send_control(1, CMD_LED_ON)
+    assert row["status"] == "success"
+    assert stats["executions"] == 1
+    db.close()
+
+
+@pytest.mark.asyncio
 async def test_ignores_mismatched_ack_and_avoids_recent_seq_reuse(tmp_path: Path) -> None:
     fake_now = [100.0]
     db = Database(tmp_path / "test.db")

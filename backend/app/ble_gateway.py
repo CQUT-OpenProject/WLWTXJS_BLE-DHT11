@@ -14,7 +14,7 @@ logger = logging.getLogger(__name__)
 
 
 class BleGateway:
-    """Connects to BearPi-Pico H3863 over BLE GATT (CoreBluetooth on macOS) and bridges binary frames."""
+    """通过 BLE GATT 连接 H3863，在网关和开发板之间转发应用层帧。"""
 
     def __init__(self, settings: Settings, engine: MonitorEngine) -> None:
         self.settings = settings
@@ -47,6 +47,7 @@ class BleGateway:
             return False
         async with self._write_lock:
             try:
+                # 写响应表示 GATT 写入完成，GPIO 执行结果由控制器等待应用层 ACK。
                 await client.write_gatt_char(self.settings.rx_char_uuid, data, response=True)
                 return True
             except Exception as exc:
@@ -57,6 +58,7 @@ class BleGateway:
         loop = asyncio.get_running_loop()
 
         def handle_notify(_sender: object, payload: bytearray) -> None:
+            # 回调交出字节副本，协议解析、入库和推送都在控制器处理。
             loop.create_task(self.engine.inject_raw_bytes(self.settings.real_node_id, bytes(payload)))
 
         def handle_disconnect(_client: BleakClient) -> None:
@@ -74,6 +76,7 @@ class BleGateway:
                 self._disconnected.clear()
                 async with BleakClient(device, disconnected_callback=handle_disconnect, timeout=15.0) as client:
                     self._client = client
+                    # 先订阅上报与应答，再把设备标为在线。每次重连都重新订阅。
                     await client.start_notify(self.settings.tx_char_uuid, handle_notify)
                     self.engine.set_online(self.settings.real_node_id, True, peer_id=device.address)
                     logger.info("Subscribed to BLE TX notifications on %s", device.address)
