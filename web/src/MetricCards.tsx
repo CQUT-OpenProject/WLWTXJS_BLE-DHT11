@@ -69,7 +69,7 @@ export function MetricCards({
     <section className="telemetry-surface" aria-label="设备监测指标">
       <div className="telemetry-pane-temp">
         <div className="hero-temp-header">
-          <span className="metric-label">{tempValid ? '最近温度' : '上次有效温度'}</span>
+          <span className="metric-label">{tempValid ? '当前温度' : '上次有效温度'}</span>
           {!tempValid && (
             <span className={`zone-chip tone-${latest ? 'warning' : 'neutral'}`}>
               {latest ? '读取失败' : '等待采样'}

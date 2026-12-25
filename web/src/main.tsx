@@ -148,7 +148,8 @@ function App() {
   const [ctrlFeedback, setCtrlFeedback] = useState<ControlFeedback | null>(null)
 
   const requestId = useRef(0)
-  const loadAll = useCallback(async (targetNode: number, targetMinutes: number) => {
+  const refreshDashboard = useCallback(async (targetNode: number, targetMinutes: number) => {
+    // 定时上报、切换节点和手动刷新可能交叠，只采用最近一次请求的结果。
     const id = ++requestId.current
     try {
       const [deviceResponse, readingResponse, controlResponse] = await Promise.all([
@@ -177,8 +178,8 @@ function App() {
 
   useEffect(() => {
     setLoading(true)
-    void loadAll(nodeId, minutes)
-  }, [loadAll, minutes, nodeId])
+    void refreshDashboard(nodeId, minutes)
+  }, [refreshDashboard, minutes, nodeId])
 
   useEffect(() => {
     let socket: WebSocket | null = null
@@ -198,8 +199,11 @@ function App() {
           }
 
           if (message.event === 'reading' && message.data.node_id === nodeId) {
-            void loadAll(nodeId, minutes)
-          } else if (message.event === 'control_state' && message.data.node_id === nodeId) {
+            // 网关发出通知后，从 HTTP 接口读取完整统计和曲线。
+            void refreshDashboard(nodeId, minutes)
+            return
+          }
+          if (message.event === 'control_state' && message.data.node_id === nodeId) {
             const status = String(message.data.status ?? '')
             setCtrlFeedback(feedbackFromStatus(status))
             void Promise.all([api.devices(), api.controls(nodeId)])
@@ -209,9 +213,11 @@ function App() {
                 setControls(nextControls.items)
               })
               .catch(() => {
-                // The action feedback remains visible even if the follow-up refresh fails.
+                // 补刷列表失败时，仍保留已收到的控制反馈。
               })
-          } else if (message.event === 'device_status') {
+            return
+          }
+          if (message.event === 'device_status') {
             void api
               .devices()
               .then((nextDevices) => {
@@ -220,7 +226,7 @@ function App() {
               .catch(() => {})
           }
         } catch {
-          // Ignore malformed live update events.
+          // 跳过格式错误的事件，继续接收后续消息。
         }
       }
 
@@ -231,11 +237,12 @@ function App() {
 
     connect()
     return () => {
+      // 切换节点或时间窗口时清理旧连接，并忽略旧连接的异步结果。
       stopped = true
       if (retryTimer != null) window.clearTimeout(retryTimer)
       socket?.close()
     }
-  }, [loadAll, minutes, nodeId])
+  }, [refreshDashboard, minutes, nodeId])
 
   const activeDevice = devices.find((device) => device.node_id === nodeId)
   const ledValue = activeDevice?.last_led ?? summary?.latest?.led_state ?? null
@@ -243,7 +250,7 @@ function App() {
   async function handleRefresh() {
     setRefreshing(true)
     try {
-      await loadAll(nodeId, minutes)
+      await refreshDashboard(nodeId, minutes)
     } finally {
       setRefreshing(false)
     }
@@ -254,13 +261,14 @@ function App() {
     setCtrlAction(cmd === 1 ? 'open' : 'close')
     setCtrlFeedback({ text: `正在${action}灯光…`, tone: 'info' })
     try {
+      // HTTP 接口在网关收到执行 ACK 或确认等待结束后返回。
       const row = await api.sendControl(nodeId, cmd)
       if (row.status === 'success') {
         setCtrlFeedback({ text: `灯光已${action}`, tone: 'success' })
       } else {
         setCtrlFeedback(feedbackFromStatus(row.status))
       }
-      await loadAll(nodeId, minutes)
+      await refreshDashboard(nodeId, minutes)
     } catch {
       setCtrlFeedback({ text: '操作失败，请稍后重试', tone: 'error' })
     } finally {
