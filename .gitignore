@@ -28,3 +28,6 @@ __pycache__/
 .ruff_cache/
 *.pyc
 /backend/data/
+
+# Defense presentation and ppt-master workspace
+ppt/
