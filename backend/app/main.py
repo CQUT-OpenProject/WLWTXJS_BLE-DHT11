@@ -40,7 +40,6 @@ def create_app(settings: Settings) -> FastAPI:
         db=db,
         ack_timeout_s=settings.ack_timeout_s,
         max_retries=settings.max_retries,
-        seq_guard_s=settings.seq_guard_s,
     )
     ble_gateway = BleGateway(settings, engine)
 
@@ -77,7 +76,6 @@ def create_app(settings: Settings) -> FastAPI:
             "db_file": str(settings.db_path),
             "ack_timeout_s": settings.ack_timeout_s,
             "max_retries": settings.max_retries,
-            "seq_guard_s": settings.seq_guard_s,
         }
 
     @app.get("/api/devices")

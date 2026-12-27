@@ -23,7 +23,6 @@ class Settings:
     real_node_id: int = 1
     ack_timeout_s: float = 1.0
     max_retries: int = 2
-    seq_guard_s: float = 5.0
     report_interval_s: float = 3.0
     debug_mode: bool = False
     host: str = "0.0.0.0"

@@ -43,7 +43,7 @@ def attach_loopback(engine: MonitorEngine, node_id: int, ack_delay_s: float = 0.
 @pytest.mark.asyncio
 async def test_retry_reuses_seq_without_double_execution(tmp_path: Path) -> None:
     db = Database(tmp_path / "test.db")
-    engine = MonitorEngine(db, ack_timeout_s=0.12, max_retries=2, seq_guard_s=5.0)
+    engine = MonitorEngine(db, ack_timeout_s=0.12, max_retries=2)
     stats = attach_loopback(engine, 1, ack_delay_s=0.05)
     engine.drop_next_acks[1] = 2
 
@@ -58,7 +58,7 @@ async def test_retry_reuses_seq_without_double_execution(tmp_path: Path) -> None
 @pytest.mark.asyncio
 async def test_control_timeout_after_all_retries(tmp_path: Path) -> None:
     db = Database(tmp_path / "test.db")
-    engine = MonitorEngine(db, ack_timeout_s=0.06, max_retries=2, seq_guard_s=5.0)
+    engine = MonitorEngine(db, ack_timeout_s=0.06, max_retries=2)
 
     async def drop_all(_node_id: int, _data: bytes) -> bool:
         return True
@@ -101,24 +101,14 @@ async def test_disconnect_finishes_control_and_releases_pending_slot(tmp_path: P
 
 
 @pytest.mark.asyncio
-async def test_ignores_mismatched_ack_and_avoids_recent_seq_reuse(tmp_path: Path) -> None:
-    fake_now = [100.0]
+async def test_ignores_mismatched_ack_and_rejects_concurrent_control(tmp_path: Path) -> None:
     db = Database(tmp_path / "test.db")
-    engine = MonitorEngine(db, ack_timeout_s=0.15, max_retries=1, seq_guard_s=5.0, clock=lambda: fake_now[0])
+    engine = MonitorEngine(db, ack_timeout_s=0.15, max_retries=1)
     stats = attach_loopback(engine, 1, ack_delay_s=0.05)
 
     stale = encode_ack(99, 1, CMD_LED_ON, RES_OK, 1)
     await engine.inject_raw_bytes(1, stale)
     assert db.list_errors()["counts"].get("unexpected_ack") == 1
-
-    seq1 = engine._allocate_seq(1)
-    assert seq1 == 0
-    engine._next_seq[1] = 0
-    assert engine._allocate_seq(1) == 1
-
-    fake_now[0] += 5.1
-    engine._next_seq[1] = 0
-    assert engine._allocate_seq(1) == 0
 
     task = asyncio.create_task(engine.send_control(1, CMD_LED_ON))
     await asyncio.sleep(0.01)

@@ -3,7 +3,6 @@ from __future__ import annotations
 import asyncio
 from collections import deque
 from dataclasses import dataclass, field
-import time
 from typing import Any, Awaitable, Callable
 
 from .db import Database, now_ms
@@ -53,20 +52,15 @@ class MonitorEngine:
         *,
         ack_timeout_s: float = 1.0,
         max_retries: int = 2,
-        seq_guard_s: float = 5.0,
-        clock: Callable[[], float] = time.monotonic,
     ) -> None:
         self.db = db
         self.ack_timeout_s = ack_timeout_s
         self.max_retries = max_retries
-        self.seq_guard_s = seq_guard_s
-        self._clock = clock
 
         self._senders: dict[int, SendFn] = {}
         self._parsers: dict[int, StreamParser] = {}
         self._pending: dict[int, PendingCommand] = {}
         self._next_seq: dict[int, int] = {}
-        self._recent_seqs: dict[int, dict[int, float]] = {}
         self._frames: deque[dict[str, Any]] = deque(maxlen=150)
         self._listeners: set[EventListener] = set()
         self.drop_next_acks: dict[int, int] = {}
@@ -125,20 +119,9 @@ class MonitorEngine:
         return item
 
     def _allocate_seq(self, node_id: int) -> int:
-        # 序号只有一字节。回绕时跳过近期用过的值，避免撞上固件的去重缓存。
-        now = self._clock()
-        history = self._recent_seqs.setdefault(node_id, {})
-        expired = [s for s, exp in history.items() if now >= exp]
-        for s in expired:
-            del history[s]
-        candidate = self._next_seq.get(node_id, 0)
-        for _ in range(256):
-            if candidate not in history:
-                history[candidate] = now + self.seq_guard_s
-                self._next_seq[node_id] = (candidate + 1) & 0xFF
-                return candidate
-            candidate = (candidate + 1) & 0xFF
-        raise DeviceBusyError("序号窗口已耗尽，请稍后重试")
+        seq = self._next_seq.get(node_id, 0)
+        self._next_seq[node_id] = (seq + 1) & 0xFF
+        return seq
 
     async def _record_rx_error(self, node_id: int, ts: int, reason: str, raw_hex: str) -> None:
         error_id = self.db.insert_frame_error(node_id, ts, reason, raw_hex)
