@@ -115,7 +115,7 @@ bool proto_parser_feed(ProtoParser *p, uint8_t byte, ProtoFrame *out)
     }
     p->buf[p->len++] = byte;
 
-    /* 同步头可能跨两次接收，只有一个字节时留给下一次解析。 */
+    /* 同步头可能被拆成两次到达，缓冲区不足 2 字节时留待下次接收 */
     while (p->len >= 2u) {
         if (p->buf[0] != PROTO_SOF_0) {
             parser_drop(p, 1u);
@@ -128,7 +128,7 @@ bool proto_parser_feed(ProtoParser *p, uint8_t byte, ProtoFrame *out)
         if (p->len < 4u) {
             return false;
         }
-        /* 先检查 LEN 和 TYPE，再按合法长度等齐剩余字节。 */
+        /* 先检查长度与消息类型是否合法，通过后再等待整帧收齐 */
         uint8_t payload_len = p->buf[2];
         uint8_t type = p->buf[3];
         if (payload_len > PROTO_MAX_PAYLOAD) {
@@ -145,13 +145,13 @@ bool proto_parser_feed(ProtoParser *p, uint8_t byte, ProtoFrame *out)
         if (p->len < total) {
             return false;
         }
-        /* CRC 覆盖 LEN 到载荷末尾，帧尾的校验值按大端序读取。 */
+        /* CRC 覆盖 LEN 至 DATA 末尾，帧尾两字节按高字节在前拼出校验值 */
         uint16_t expected = proto_crc16(p->buf + 2u, 4u + (size_t)payload_len);
         uint16_t actual = (uint16_t)(((uint16_t)p->buf[PROTO_HEADER_SIZE + payload_len] << 8) |
                                      (uint16_t)p->buf[PROTO_HEADER_SIZE + payload_len + 1u]);
         if (expected != actual) {
             p->err_crc++;
-            /* 候选帧可能覆盖下一帧的开头，只移一字节再找同步头。 */
+            /* 校验失败只丢弃首字节并继续向后找 AA 55，避免跳过紧邻的下一帧帧头 */
             parser_drop(p, 1u);
             continue;
         }
