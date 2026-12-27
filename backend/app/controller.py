@@ -206,14 +206,14 @@ class MonitorEngine:
         )
 
     async def _match_ack(self, frame: DecodedFrame, ts: int) -> None:
-        # 调试时可模拟丢失 ACK，让网关沿原序号重试。
+        # 调试模式下按设定次数丢弃应答，模拟丢包触发超时重发
         remaining_drops = self.drop_next_acks.get(frame.node_id, 0)
         if remaining_drops > 0:
             self.drop_next_acks[frame.node_id] = remaining_drops - 1
             await self._record_rx_error(frame.node_id, ts, "simulated_ack_drop", frame.raw_hex)
             return
 
-        # 按节点找待确认命令，再对照序号和原命令，避免旧应答结束当前请求。
+        # 同时核对节点号、序号和命令字，避免迟到的旧应答错配给当前请求
         payload = frame.decode_payload()
         pending = self._pending.get(frame.node_id)
         if (

@@ -94,7 +94,7 @@ static void handle_control(const ProtoFrame *frame, uint64_t now_ms, ProtoDedup 
     uint8_t result;
     uint8_t led_state;
 
-    /* ACK 丢失时，网关会重发原命令。命中缓存就回放首次结果，避免再次写 GPIO。 */
+    /* 查到去重缓存说明是网关重发的同一命令，直接重发上次结果，不再操作 GPIO */
     if (proto_dedup_lookup(dedup, now_ms, frame->seq, cmd, &result, &led_state)) {
         osal_printk("WLWTXJS: dedup hit seq=%u cmd=0x%02x res=%u led=%u\r\n",
                     (unsigned)frame->seq, (unsigned)cmd, (unsigned)result, (unsigned)led_state);
@@ -110,7 +110,7 @@ static void handle_control(const ProtoFrame *frame, uint64_t now_ms, ProtoDedup 
         result = PROTO_RES_UNSUPPORTED;
     }
     led_state = board_led_get() ? PROTO_LED_ON : PROTO_LED_OFF;
-    /* 先缓存结果再发应答。即使这次 Notify 失败，下次仍能补回应答。 */
+    /* 先写入缓存再发应答；若本次 Notify 发送失败，后续收到重发命令仍可命中 */
     proto_dedup_store(dedup, now_ms, frame->seq, cmd, result, led_state);
     send_ack(frame->seq, cmd, result, led_state);
     osal_printk("WLWTXJS: ctrl seq=%u cmd=0x%02x res=%u led=%u\r\n",
