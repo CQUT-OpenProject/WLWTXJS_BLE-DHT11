@@ -153,7 +153,7 @@ errcode_t ble_service_init(const char *local_name, ble_rx_callback_t on_rx)
     }
     g_rx_cb = on_rx;
 
-    /* Follow the H3863 BLE UART example: allow the shared radio stack to start first. */
+    /* 参照 H3863 蓝牙串口例程：先等待共享射频协议栈完成启动。 */
     osal_printk("WLWTXJS: waiting for radio startup\r\n");
     (void)osal_msleep(RADIO_STARTUP_MS);
     osal_printk("WLWTXJS: registering BLE callbacks\r\n");
@@ -213,7 +213,7 @@ errcode_t ble_service_init(const char *local_name, ble_rx_callback_t on_rx)
         return ERRCODE_BT_FAIL;
     }
 
-    /* TX Characteristic: NOTIFY | READ + CCCD (默认禁用通知，主机订阅后置位) */
+    /* TX 上行特征值：通知与只读 + CCCD（默认禁用通知，主机订阅后置位） */
     uint8_t tx_init[1] = { 0x00u };
     bt_uuid_t tx_uuid = { 0 };
     uuid16_init(BLE_MONITOR_UUID_TX, &tx_uuid);
@@ -246,7 +246,7 @@ errcode_t ble_service_init(const char *local_name, ble_rx_callback_t on_rx)
         return ret;
     }
 
-    /* RX Characteristic: WRITE | WRITE_NO_RSP */
+    /* RX 下行特征值：支持带响应与无响应写入 */
     uint8_t rx_init[1] = { 0x00u };
     bt_uuid_t rx_uuid = { 0 };
     uuid16_init(BLE_MONITOR_UUID_RX, &rx_uuid);
