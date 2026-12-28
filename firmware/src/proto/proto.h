@@ -17,7 +17,7 @@
 #define PROTO_LEN_ACK      3u
 #define PROTO_LEN_QUERY    0u
 #define PROTO_MAX_PAYLOAD  12u
-#define PROTO_HEADER_SIZE  6u   /* SOF(2) + LEN(1) + TYPE(1) + SEQ(1) + ID(1) */
+#define PROTO_HEADER_SIZE  6u   /* 同步头(2)+长度(1)+类型(1)+序号(1)+节点号(1) */
 #define PROTO_CRC_SIZE     2u
 #define PROTO_MAX_FRAME    (PROTO_HEADER_SIZE + PROTO_MAX_PAYLOAD + PROTO_CRC_SIZE)
 
@@ -41,10 +41,10 @@
 #define PROTO_DEDUP_MS     5000u
 
 typedef struct {
-    int16_t temp10;     /* 0.1 C; PROTO_TEMP_INVALID on read failure */
-    uint8_t humidity;   /* %RH 0..100; PROTO_HUM_INVALID on read failure */
-    uint8_t door;       /* PROTO_DOOR_CLOSED / OPEN / ERROR */
-    uint8_t led;        /* PROTO_LED_OFF / ON */
+    int16_t temp10;     /* 单位 0.1 度；读取失败填 PROTO_TEMP_INVALID */
+    uint8_t humidity;   /* 相对湿度 0..100%；读取失败填 PROTO_HUM_INVALID */
+    uint8_t door;       /* 门磁状态：关 / 开 / 异常 */
+    uint8_t led;        /* LED 状态：灭 / 亮 */
 } ProtoReport;
 
 typedef struct {
