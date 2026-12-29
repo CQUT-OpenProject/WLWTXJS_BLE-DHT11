@@ -2,8 +2,23 @@
 
 #include <string.h>
 
+#if defined(__has_include) && __has_include("uapi_crc.h")
+#include "uapi_crc.h"
+#define PROTO_USE_SDK_CRC16 1
+#else
+#define PROTO_USE_SDK_CRC16 0
+#endif
+
 uint16_t proto_crc16(const uint8_t *data, size_t len)
 {
+    if (data == NULL) {
+        return 0xFFFFu;
+    }
+#if PROTO_USE_SDK_CRC16
+    /* 直接调用 WS63 SDK 自带的 CRC-16 查表实现（多项式 0x1021，初值 0xFFFF） */
+    return uapi_crc16(0xFFFFu, data, (uint32_t)len);
+#else
+    /* 主机单元测试无 WS63 SDK 头文件时的软件回退实现 */
     uint16_t crc = 0xFFFFu;
     for (size_t i = 0; i < len; ++i) {
         crc ^= (uint16_t)((uint16_t)data[i] << 8);
@@ -16,6 +31,7 @@ uint16_t proto_crc16(const uint8_t *data, size_t len)
         }
     }
     return crc;
+#endif
 }
 
 bool proto_valid_type_len(uint8_t type, uint8_t len)
