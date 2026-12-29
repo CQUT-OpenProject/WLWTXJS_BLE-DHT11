@@ -316,7 +316,7 @@ class MonitorEngine:
             await self.emit({"event": "control_state", "data": row})
             raise
         finally:
-            # 成功、超时和链路异常都要归还待确认名额。
+            # 成功、超时和链路异常都要释放该节点的等待状态。
             self._pending.pop(node_id, None)
 
     async def send_query(self, node_id: int) -> dict[str, Any]:
